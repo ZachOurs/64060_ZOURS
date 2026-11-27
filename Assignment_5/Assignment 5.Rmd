@@ -1,0 +1,196 @@
+---
+title: "Assignment 5"
+author: "Zach Ours"
+date: "2026-11-27"
+output: html_document
+---
+
+
+# Data Preprocessing
+
+```{r}
+library(cluster)
+
+cereals <- read.csv("Cereals.csv", na.strings = c("", "NA", "-1"))
+
+cereals <- na.omit(cereals)
+
+data <- cereals[, sapply(cereals, is.numeric)]
+
+data_scaled <- scale(data)
+
+rownames(data_scaled) <- cereals$name
+
+dim(data_scaled)
+```
+
+The missing values were removed from the dataset. The numerical variables were normalized so that variables with larger measurements would not have more influence on the clustering.
+
+# Question 1
+
+```{r}
+single <- agnes(data_scaled, metric = "euclidean", method = "single")
+
+complete <- agnes(data_scaled, metric = "euclidean", method = "complete")
+
+average <- agnes(data_scaled, metric = "euclidean", method = "average")
+
+ward <- agnes(data_scaled, metric = "euclidean", method = "ward")
+
+coefficients <- c(
+  Single = single$ac,
+  Complete = complete$ac,
+  Average = average$ac,
+  Ward = ward$ac
+)
+
+coefficients
+
+best_method <- names(which.max(coefficients))
+
+best_method
+```
+
+The agglomerative coefficient measures the strength of the clustering structure. The best method is `r best_method` because it has the highest agglomerative coefficient.
+
+```{r}
+methods <- list(Single = single, Complete = complete,
+                Average = average, Ward = ward)
+
+best <- methods[[best_method]]
+
+plot(as.hclust(best), main = "Hierarchical Clustering",
+     xlab = "", sub = "", cex = 0.5)
+```
+
+# Question 2
+
+```{r}
+distance <- dist(data_scaled)
+
+scores <- c()
+
+for (k in 2:6) {
+  groups <- cutree(as.hclust(best), k = k)
+  scores <- c(scores, mean(silhouette(groups, distance)[, 3]))
+}
+
+plot(2:6, scores, type = "b",
+     xlab = "Number of Clusters",
+     ylab = "Silhouette Score")
+
+k <- which.max(scores) + 1
+
+k
+```
+
+```{r}
+clusters <- cutree(as.hclust(best), k = k)
+
+plot(as.hclust(best), main = "Selected Clusters",
+     xlab = "", sub = "", cex = 0.5)
+
+rect.hclust(as.hclust(best), k = k, border = "blue")
+
+table(clusters)
+```
+
+I would choose `r k` clusters because this number has the highest average silhouette score among the options tested. This indicates better separation between the clusters.
+
+# Question 3
+
+# Cluster Structure
+
+```{r}
+aggregate(data, by = list(Cluster = clusters), mean)
+```
+
+The cluster averages show differences in the nutritional characteristics of the cereals. Comparing calories, sugar, protein, and fiber helps explain what separates the clusters.
+
+# Cluster Stability
+
+```{r}
+set.seed(123)
+
+A <- sample(1:nrow(data_scaled),
+            size = floor(0.7 * nrow(data_scaled)))
+
+B <- setdiff(1:nrow(data_scaled), A)
+
+data_A <- data_scaled[A, ]
+data_B <- data_scaled[B, ]
+
+method <- tolower(best_method)
+
+cluster_A <- agnes(data_A, method = method)
+
+groups_A <- cutree(as.hclust(cluster_A), k = k)
+
+centroids <- aggregate(data_A,
+                       by = list(Cluster = groups_A), mean)
+
+centroids <- as.matrix(centroids[, -1])
+
+centroids
+```
+
+```{r}
+groups_B <- apply(data_B, 1, function(x) {
+  distances <- apply(centroids, 1, function(y) {
+    sqrt(sum((x - y)^2))
+  })
+  which.min(distances)
+})
+
+table(Predicted = groups_B, Original = clusters[B])
+```
+
+The dataset was divided into two partitions. Partition A was used to create the clusters and calculate their centroids. Each cereal in partition B was assigned to its closest centroid.
+
+
+# Question 4
+
+```{r}
+nutrition <- cereals[, c("calories", "protein", "fat",
+                         "sodium", "fiber", "sugars")]
+
+healthy_data <- scale(nutrition)
+
+healthy_data <- sweep(healthy_data, 2,
+                      c(1, 1, 1, 1, 2, 2), "*")
+
+healthy_model <- agnes(healthy_data, method = "ward")
+
+healthy_clusters <- cutree(as.hclust(healthy_model), k = 3)
+
+healthy_averages <- aggregate(nutrition,
+                              by = list(Cluster = healthy_clusters),
+                              mean)
+
+healthy_averages
+```
+
+```{r}
+health_score <- -healthy_data[, "calories"] +
+                 healthy_data[, "protein"] -
+                 healthy_data[, "fat"] -
+                 healthy_data[, "sodium"] +
+                 healthy_data[, "fiber"] -
+                 healthy_data[, "sugars"]
+
+scores <- tapply(health_score, healthy_clusters, mean)
+
+healthy_group <- as.numeric(names(which.max(scores)))
+
+cereals$name[healthy_clusters == healthy_group]
+```
+
+For this question, I would not normalize all the original variables and treat them equally. Variables such as shelf location, serving size, and consumer ratings are less important when determining which cereals are healthy.
+
+Instead, I would normalize the relevant nutritional variables and give more weight to sugar and fiber. Healthy cereals should generally contain less sugar and sodium while providing more fiber and protein.
+
+The cereals in cluster `r healthy_group` would be the preferred options for the elementary schools based on the selected nutritional criteria.
+
+# Conclusion
+
+Hierarchical clustering was used to group cereals based on their characteristics. Different linkage methods were compared, and cluster stability was evaluated using two partitions. Nutritional variables were also used to identify a group of potentially healthier cereals for elementary schools.
